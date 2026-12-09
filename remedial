@@ -1,0 +1,188 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import sqlite3
+
+# Database
+db = sqlite3.connect("mahasiswa.db")
+cursor = db.cursor()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS mahasiswa (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nama TEXT, nim TEXT UNIQUE, semester INTEGER,
+    tidur INTEGER, stres INTEGER,
+    kecemasan TEXT, risiko TEXT
+)
+""")
+db.commit()
+
+id_edit = None
+
+# Prediksi risiko
+def prediksi(stres):
+    if stres >= 8:
+        return "Risiko Tinggi"
+    elif stres >= 5:
+        return "Risiko Sedang"
+    return "Risiko Rendah"
+
+# Bersihkan form
+def bersihkan():
+    global id_edit
+    for e in [nama, nim, semester, tidur, stres]:
+        e.delete(0, tk.END)
+    kecemasan.set("")
+    id_edit = None
+    tombol_simpan.config(text="Simpan")
+
+# Tampilkan data
+def tampilkan():
+    for item in tabel.get_children():
+        tabel.delete(item)
+
+    cursor.execute("SELECT * FROM mahasiswa")
+    for data in cursor.fetchall():
+        warna = {
+            "Risiko Tinggi": "tinggi",
+            "Risiko Sedang": "sedang",
+            "Risiko Rendah": "rendah"
+        }[data[7]]
+        tabel.insert("", "end", values=data, tags=(warna,))
+
+# Simpan dan update
+def simpan():
+    global id_edit
+    try:
+        n = nama.get().strip()
+        ni = nim.get().strip()
+        s = int(semester.get())
+        t = int(tidur.get())
+        st = int(stres.get())
+        k = kecemasan.get()
+
+        if not n or not ni or not k:
+            raise ValueError("Semua data wajib diisi!")
+        if s < 1 or not 1 <= t <= 24 or not 1 <= st <= 10:
+            raise ValueError("Periksa kembali angka yang dimasukkan!")
+
+        r = prediksi(st)
+        data = (n, ni, s, t, st, k, r)
+
+        if id_edit is None:
+            cursor.execute("""
+                INSERT INTO mahasiswa
+                (nama,nim,semester,tidur,stres,kecemasan,risiko)
+                VALUES (?,?,?,?,?,?,?)
+            """, data)
+        else:
+            cursor.execute("""
+                UPDATE mahasiswa SET nama=?,nim=?,semester=?,
+                tidur=?,stres=?,kecemasan=?,risiko=? WHERE id=?
+            """, data + (id_edit,))
+
+        db.commit()
+        tampilkan()
+        bersihkan()
+        messagebox.showinfo("Berhasil", "Data berhasil disimpan!")
+
+    except ValueError as e:
+        messagebox.showerror("Kesalahan", str(e))
+    except sqlite3.IntegrityError:
+        messagebox.showerror("Kesalahan", "NIM sudah terdaftar!")
+    except sqlite3.Error as e:
+        messagebox.showerror("Database", str(e))
+
+# Pilih data untuk diedit
+def edit():
+    global id_edit
+    pilih = tabel.selection()
+    if not pilih:
+        messagebox.showwarning("Peringatan", "Pilih data!")
+        return
+
+    d = tabel.item(pilih[0], "values")
+    id_edit = d[0]
+
+    bersihkan_form_edit()
+    nama.insert(0, d[1])
+    nim.insert(0, d[2])
+    semester.insert(0, d[3])
+    tidur.insert(0, d[4])
+    stres.insert(0, d[5])
+    kecemasan.set(d[6])
+    tombol_simpan.config(text="Update")
+
+def bersihkan_form_edit():
+    for e in [nama, nim, semester, tidur, stres]:
+        e.delete(0, tk.END)
+
+# Hapus data
+def hapus():
+    pilih = tabel.selection()
+    if not pilih:
+        messagebox.showwarning("Peringatan", "Pilih data!")
+        return
+
+    if messagebox.askyesno("Konfirmasi", "Hapus data ini?"):
+        id_data = tabel.item(pilih[0], "values")[0]
+        cursor.execute("DELETE FROM mahasiswa WHERE id=?", (id_data,))
+        db.commit()
+        tampilkan()
+        bersihkan()
+
+# Tampilan aplikasi
+root = tk.Tk()
+root.title("Kesehatan Mental Mahasiswa")
+root.geometry("950x600")
+
+tk.Label(root, text="APLIKASI KESEHATAN MENTAL",
+         font=("Arial", 18, "bold")).pack(pady=10)
+
+frame = tk.Frame(root)
+frame.pack()
+
+def buat_input(teks, baris):
+    tk.Label(frame, text=teks).grid(row=baris, column=0, sticky="w", pady=5)
+    e = tk.Entry(frame, width=30)
+    e.grid(row=baris, column=1)
+    return e
+
+nama = buat_input("Nama", 0)
+nim = buat_input("NIM", 1)
+semester = buat_input("Semester", 2)
+tidur = buat_input("Jam Tidur", 3)
+stres = buat_input("Tingkat Stres (1-10)", 4)
+
+tk.Label(frame, text="Status Kecemasan").grid(row=5, column=0)
+kecemasan = ttk.Combobox(
+    frame, values=["Tidak", "iyaa"],
+    state="readonly", width=27
+)
+kecemasan.grid(row=5, column=1)
+
+tombol_simpan = tk.Button(frame, text="Simpan", command=simpan)
+tombol_simpan.grid(row=6, column=0, pady=10)
+
+tk.Button(frame, text="Edit", command=edit).grid(row=6, column=1)
+tk.Button(frame, text="Hapus", command=hapus).grid(row=6, column=2)
+tk.Button(frame, text="Bersihkan", command=bersihkan).grid(row=6, column=3)
+
+# Tabel
+kolom = ("ID", "Nama", "NIM", "Semester", "Tidur",
+         "Stres", "Kecemasan", "Risiko")
+
+tabel = ttk.Treeview(root, columns=kolom, show="headings")
+
+for k in kolom:
+    tabel.heading(k, text=k)
+    tabel.column(k, width=105)
+
+tabel.tag_configure("tinggi", background="#ffcccc")
+tabel.tag_configure("sedang", background="#fff0b3")
+tabel.tag_configure("rendah", background="#ccffcc")
+
+tabel.pack(fill="both", expand=True, padx=10, pady=15)
+
+tampilkan()
+root.mainloop()
+db.close()
